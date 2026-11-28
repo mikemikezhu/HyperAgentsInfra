@@ -74,7 +74,11 @@ round. After each unit, it checks search and held-out results. It starts another
 unit if Slurm's remaining time covers 1.25 times the slower of the last two unit
 durations. Otherwise it submits the same profile with
 `afterok:<current job ID>` and the successor continues from its archive or MAP
-state. MAP can start its final held-out tests in the same allocation. Repeated pending test
+state. MAP tests pending frozen checkpoints after each round and its migration,
+before starting the next round. Tests reuse matching completed results and are
+excluded from search tokens and active search time; the allocation estimate
+includes their actual duration. A timeout during boundary testing resumes the
+unfinished tests before new search work. Repeated pending test
 attempts are spaced by at least one minute and use the same time check. Once the results are
 complete, the current job exits immediately. The estimate cannot guarantee that
 an unusually slow generation, round or held-out evaluation will fit.
