@@ -144,7 +144,6 @@ PY
         prior_status="$status"
         if [[ "$profile" == gvf_map ]]; then
             unit_args=(--max_rounds_this_job 1)
-            if [[ "$status" == searching ]]; then unit_args+=(--defer_test); fi
             "$VIRTUAL_ENV/bin/python" "$token_helper_dir/token_recovery.py" map-search "$run_output" \
                 "${map_args[@]}" "${unit_args[@]}"
         else
