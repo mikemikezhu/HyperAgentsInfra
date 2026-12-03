@@ -47,7 +47,7 @@ is unchanged. Give each group a short name and justify it using the supplied evi
 Return only a JSON object with a "groups" array. Each group has "name", "members"
 (an array of the supplied agent IDs), and "reason"."""
 SEEDS = range(5)
-SUMMARY_OUTPUT = 4096
+SUMMARY_OUTPUT = 12288
 GROUP_OUTPUT = 16384
 
 
