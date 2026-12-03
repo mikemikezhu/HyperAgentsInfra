@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -301,8 +302,10 @@ def validate_answer(kind, answer, material):
         if not isinstance(result, dict) or not all(isinstance(result.get(k), str) and result[k].strip()
                                                    for k in ("summary", "evidence")):
             raise ValueError("Expected a summary and a source excerpt")
-        if len(result["evidence"].splitlines()) != 1 or not any(
-            result["evidence"] in body for body in material.values()
+        evidence = result["evidence"]
+        if len(evidence.splitlines()) != 1 or not any(
+            evidence in body or evidence in re.sub(r"[ \t]*\r?\n[ \t]*", " ", body)
+            for body in material.values()
         ):
             raise ValueError("Quoted evidence does not occur in the candidate source")
         return {k: result[k] for k in ("summary", "evidence")}
