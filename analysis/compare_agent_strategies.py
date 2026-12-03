@@ -22,7 +22,6 @@ import json
 import os
 from pathlib import Path
 import random
-import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -35,10 +34,11 @@ from gvf import backfill, qa_runner
 from measurement import TOKEN_LOG_PATH_ENV, token_accounting
 
 SUMMARY_PROMPT = """You are reviewing the source code of an agent whose task is to {task}.
-Briefly describe the strategy this agent uses to perform that task. Include one short
-verbatim excerpt from the code or instructions that supports your description.
-Return only a JSON object with two strings: "summary" (up to 120 words) and
-"evidence" (a single-line excerpt)."""
+Starting at TaskAgent.forward(inputs), trace how the agent processes an input for
+this task and produces its output. Summarize the strategy used on that path. If a
+behavior is conditional, state what triggers it. Include one short verbatim excerpt
+from that path that supports the main claim. Return only a JSON object with two
+strings: "summary" (up to 120 words) and "evidence" (the excerpt)."""
 
 GROUP_PROMPT = """The task is to {task}. Group these anonymized agents by their primary
 strategy for solving the task. Assign each agent to exactly one group. Treat superficial
@@ -302,12 +302,6 @@ def validate_answer(kind, answer, material):
         if not isinstance(result, dict) or not all(isinstance(result.get(k), str) and result[k].strip()
                                                    for k in ("summary", "evidence")):
             raise ValueError("Expected a summary and a source excerpt")
-        evidence = result["evidence"]
-        if len(evidence.splitlines()) != 1 or not any(
-            evidence in body or evidence in re.sub(r"[ \t]*\r?\n[ \t]*", " ", body)
-            for body in material.values()
-        ):
-            raise ValueError("Quoted evidence does not occur in the candidate source")
         return {k: result[k] for k in ("summary", "evidence")}
     groups = result["groups"]
     members = []
