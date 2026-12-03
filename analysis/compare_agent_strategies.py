@@ -48,7 +48,7 @@ Return only a JSON object with a "groups" array. Each group has "name", "members
 (an array of the supplied agent IDs), and "reason"."""
 SEEDS = range(5)
 SUMMARY_OUTPUT = 12288
-GROUP_OUTPUT = 16384
+GROUP_OUTPUT = 32768
 
 
 def read_json(path):
