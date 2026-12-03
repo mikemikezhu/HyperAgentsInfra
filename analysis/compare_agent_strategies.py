@@ -1,8 +1,9 @@
 """比较不同方法在同一任务、同一目标 token 预算内产生的策略多样性。
 
 从指定归档还原候选执行任务时使用的代码。Qwen 逐个阅读匿名候选，为每个
-版本写一份带源码证据的策略摘要。随后固定全部摘要，以五种匿名排列分别
-请 Qwen 分组。候选来源、预算依据、匿名映射和回答保存在本地 JSONL，
+版本写一份带源码证据的策略摘要。随后固定成功生成的摘要，以五种匿名排列分别
+请 Qwen 分组。每轮只计入 result 中实际分组的成员，按 mapping 查找来源。
+候选来源、预算依据、匿名映射和回答保存在本地 JSONL，
 供 notebooks/agent_strategy_analysis.ipynb 统计和复核。
 
 --dry-run 只做本地预检；--run 才调用模型。--run-dir LABEL PATH 可重复指定，
@@ -282,13 +283,12 @@ def prompt_length(tokenizer, chat):
                                              enable_thinking=True, return_dict=False))
 
 
-def grouping_input(candidates, summaries, seed):
-    ordered = list(candidates)
+def grouping_input(summaries, seed):
+    ordered = list(summaries)
     random.Random(seed).shuffle(ordered)
     mapping, material = {}, {}
-    for i, candidate in enumerate(ordered, 1):
+    for i, key in enumerate(ordered, 1):
         alias = f"Agent {i:03}"
-        key = (candidate["method"], candidate["version"])
         mapping[alias] = key
         material[alias] = summaries[key]
     return mapping, material
@@ -304,22 +304,29 @@ def validate_answer(kind, answer, material):
             raise ValueError("Expected a summary and a source excerpt")
         return {k: result[k] for k in ("summary", "evidence")}
     groups = result["groups"]
-    members = []
+    unassigned = set(material)
+    assigned_groups = []
     if not isinstance(groups, list):
         raise ValueError("Expected an array of groups")
     for g in groups:
         if not all(isinstance(g[k], str) and g[k].strip() for k in ("name", "reason")):
             raise ValueError("Missing group name or reason")
-        if not isinstance(g["members"], list) or not g["members"]:
-            raise ValueError("Empty or invalid group membership")
-        members.extend(g["members"])
-    if Counter(members) != Counter(material.keys()):
-        raise ValueError("Group membership must contain each supplied ID exactly once")
-    return groups
+        if not isinstance(g["members"], list):
+            raise ValueError("Expected an array of group members")
+        members = []
+        for alias in g["members"]:
+            if isinstance(alias, str) and alias in unassigned:
+                members.append(alias)
+                unassigned.remove(alias)
+        if members:
+            assigned_groups.append({**g, "members": members})
+    if not assigned_groups:
+        raise ValueError("No supplied agent IDs were assigned to a group")
+    return assigned_groups
 
 
 def do_judgments(args, candidates, tokenizer, stream, call_model):
-    """The journal contains only this input set and protocol; resume valid records."""
+    """Reuse recorded summary outcomes and completed groupings for this protocol."""
     protocol = dict(task=args.task, description=args.task_description, budget=args.token_budget,
                     methods=[label for label, _ in args.run_dir],
                     model=args.model, endpoint=args.api_base, temperature=0, enable_thinking=True,
@@ -343,8 +350,8 @@ def do_judgments(args, candidates, tokenizer, stream, call_model):
         record = json.loads(line)
         if record["signature"] != signature:
             raise ValueError("Output contains different inputs or settings; select another output path")
-        if record["valid"]:
-            done[(record["kind"], record["key"])] = record["result"]
+        if record["valid"] or record["kind"] == "summary":
+            done[(record["kind"], record["key"])] = record.get("result")
 
     def judge(kind, key, instruction, material, cap, local):
         if (kind, key) in done:
@@ -369,17 +376,21 @@ def do_judgments(args, candidates, tokenizer, stream, call_model):
             record["error"] = str(error)
         stream.write(json.dumps(record, ensure_ascii=False) + "\n")
         stream.flush()
-        if not record["valid"]:
+        if not record["valid"] and kind != "summary":
             raise ValueError(f"Invalid {kind} {key}: {record['error']}; raw answer saved")
-        return record["result"]
+        return record.get("result")
 
     summaries = {}
     for candidate, origin in zip(candidates, origins):
         key = (candidate["method"], candidate["version"])
-        summaries[key] = judge("summary", json.dumps(key), SUMMARY_PROMPT, candidate["source"],
-                               SUMMARY_OUTPUT, dict(candidate=origin, protocol=protocol))
+        summary = judge("summary", json.dumps(key), SUMMARY_PROMPT, candidate["source"],
+                        SUMMARY_OUTPUT, dict(candidate=origin, protocol=protocol))
+        if summary is not None:
+            summaries[key] = summary
+    if not summaries:
+        raise ValueError("No valid summaries to group")
     for seed in SEEDS:
-        mapping, material = grouping_input(candidates, summaries, seed)
+        mapping, material = grouping_input(summaries, seed)
         judge("grouping", seed, GROUP_PROMPT, material, GROUP_OUTPUT, dict(mapping=mapping))
 
 
