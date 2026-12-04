@@ -3,7 +3,7 @@
 #SBATCH --partition=unkillable-cpu
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=2
+#SBATCH --cpus-per-task=1
 #SBATCH --mem=8G
 #SBATCH --time=1-12:00:00
 #SBATCH --output=%x-%j.out
@@ -14,8 +14,6 @@ if [[ "${1:-}" == --task-dir ]]; then
     task_args=(--task-dir "$(cd -- "${2:?missing task directory}" && pwd)")
     shift 2
 fi
-# Slurm reads #SBATCH before the script can inspect the profile. Select the
-# baseline override when submitting, including submissions from a timeout watcher.
 case "${1:-}" in
     --submit|--submit-afterok)
         submit_args=(--parsable)
@@ -27,9 +25,7 @@ case "${1:-}" in
             submit_args+=(--kill-on-invalid-dep=yes --dependency="afterok:${SLURM_JOB_ID:?missing predecessor job ID}")
         fi
         shift
-        case "${1:?missing token profile}" in
-            original-full|original-compressed10) submit_args+=(--cpus-per-task=1) ;;
-        esac
+        : "${1:?missing token profile}"
         exec sbatch "${submit_args[@]}" "$0" "${task_args[@]}" "$@"
         ;;
 esac

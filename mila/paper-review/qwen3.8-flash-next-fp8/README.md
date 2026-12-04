@@ -99,10 +99,10 @@ finish beyond 192M. Recommendations use only evaluations eligible at each thresh
 A threshold with no eligible recommendation is reported as unavailable and cannot
 be completed with a later version.
 
-Token runs request 36 hours and 8 GB on `unkillable-cpu`. The original and
-compressed baselines request 1 CPU each. The other profiles request 2 CPUs.
-Each has one evaluation worker (one per island for MAP). From the Infra root,
-invoke the wrapper directly so it can select the CPU count before calling Slurm:
+All Paper Review runs on the Mila remote API request 1 CPU on `unkillable-cpu`, including smoke
+and generation/wallclock runs. The nine token profiles request 8 GB and 36 hours.
+Each has one evaluation worker (one per island for MAP). Submit from the Infra
+root with the shared wrapper.
 
 ```bash
 mila/paper-review/qwen3.8-flash-next-fp8/token_run.sh --submit original-full
