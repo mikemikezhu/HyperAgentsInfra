@@ -43,6 +43,40 @@ These segment sizes apply to generation-limited chains. Nibi, Fir and Rorqual
 token-budget runs use the allocation loop described below. Trillium and TamIA
 retain their existing submission paths.
 
+### GVF and GVF-MAP across text benchmarks
+
+Nibi, Fir and Rorqual provide GVF and GVF-MAP entries for `paper-review`,
+`imo-grading` and `search-arena`. MAP profiles reuse `common/gvf_map_controls.sh`
+and the existing shared token loop, checkpoint tests and TIMEOUT recovery.
+Each task launcher supplies its domain, training subset and model-service port.
+Cluster resource requests and ordinary-method submission paths remain unchanged.
+Trillium and TamIA are outside this MAP integration.
+
+IMO Grading and Search Arena use `source_shas_imo_grading.env` and
+`source_shas_search_arena.env`. Their GVF pin includes the reviewed conditional
+MetaAgent reminder. Their MAP pin is `9c5b8e1f0288dc3d0209f90c64badfa7ee15be8d`, which enables
+the existing benchmark adapters. Fetch the pinned commits before preparing
+worktrees. Paper Review's `source_shas.env` and existing experiment snapshots are
+not updated by this integration.
+
+After fetching the pinned commits, from the Infra root (replace the cluster/task as appropriate):
+
+```bash
+bash prepare_text_worktrees.sh nibi imo-grading gvf_map
+sbatch nibi/imo-grading/qwen3.8-27b/gvf_map/long_run.sh
+bash nibi/imo-grading/qwen3.8-27b/gvf_lambda5_sibling0/long_run.sh --stop_token_budget 192000000
+```
+
+Preparation never replaces an existing source snapshot. A previous task worktree
+at another SHA must be archived/reprepared explicitly before starting a new run.
+MAP uses the task's existing dataset loader, ID/label contract, evaluator and
+held-out tests: train 10, validation 50, test 50 × 3. All three tasks optimize
+`overall_accuracy`; IMO's normalized MAE remains an additional reported metric.
+Search Arena's filtered train/validation splits contain 98/97 rows; sampling uses
+the actual rows, not the `100` in the subset name. No new dataset or scorer is added.
+MAP freezes recommendations at checkpoints and tests pending recommendations after
+each round before resuming search, using the existing implementation.
+
 ### Token-budget allocations on Nibi, Fir and Rorqual
 
 Keep using each method's existing `long_run.sh` with `--stop_token_budget`;

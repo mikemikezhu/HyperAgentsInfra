@@ -5,7 +5,7 @@ set -euo pipefail
 # scoped to the new tasks; existing Paper Review worktrees are never updated.
 readonly infra_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "$#" -lt 2 || "$#" -gt 3 ]]; then
-    echo "Usage: bash $0 <cluster> <imo-grading|search-arena|paper-review> [profile]" >&2
+    echo "Usage: bash $0 <cluster> <task> [profile]" >&2
     exit 2
 fi
 readonly cluster="$1"
@@ -16,16 +16,14 @@ case "$cluster" in
     *) echo "ERROR: unsupported cluster: $cluster" >&2; exit 2 ;;
 esac
 case "$task" in
-    imo-grading) source "$infra_root/source_shas_imo_grading.env" ;;
-    search-arena) source "$infra_root/source_shas_search_arena.env" ;;
     paper-review)
-        [[ "$cluster" == nibi && "$requested_profile" == gvf_map ]] || {
-            echo "ERROR: Paper Review preparation here is scoped to nibi paper-review gvf_map" >&2; exit 2;
+        [[ "$requested_profile" == gvf_map ]] || {
+            echo "ERROR: Paper Review preparation here is scoped to paper-review gvf_map" >&2; exit 2;
         }
         source "$infra_root/source_shas.env"
         : "${GVF_MAP_SHA:?Pin the reviewed GVF-MAP commit first}"
         ;;
-    *) echo "ERROR: unsupported task: $task" >&2; exit 2 ;;
+    *) source "$infra_root/source_shas_${task//-/_}.env" ;;
 esac
 : "${SCRATCH:?SCRATCH is required}"
 : "${COMMON_BASE_SHA:?Pin the reviewed main commit before preparing worktrees}"

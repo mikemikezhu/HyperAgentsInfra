@@ -22,6 +22,12 @@ set -euo pipefail
 readonly launcher_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly infra_root="$(cd -- "$launcher_dir/../../.." && pwd)"
 
+readonly map_task="imo-grading"
+readonly map_domain="imo_grading"
+readonly map_eval_subset="_filtered_100_train"
+readonly map_port="19012"
+source "$infra_root/common/gvf_map_controls.sh"
+
 # The source SHAs are shared by every Nibi profile and deliberately versioned
 # outside the agent-visible HyperAgents source worktrees.
 source "$infra_root/source_shas_imo_grading.env"
@@ -69,6 +75,7 @@ usage() {
         "  original-full" \
         "  original-compressed10" \
         "  structured_history" \
+        "  gvf_map" \
         "  gvf_lambda1_sibling0" \
         "  gvf_lambda1_sibling1" \
         "  gvf_lambda5_sibling0" \
@@ -83,6 +90,7 @@ configure_profile() {
     local requested_profile="$1"
 
     case "$requested_profile" in
+        gvf_map) configure_map_profile ;;
         original-full)
             worktree_path="$experiment_root/imo-grading-original-full-qwen38/source"
             expected_source_sha="$common_base_sha"
@@ -692,7 +700,9 @@ fi
 
 if [[ "$token_mode" == true ]]; then lock_token_run; fi
 
-if [[ "$phase" == "calibrate" ]]; then
+if [[ "$profile" == gvf_map ]]; then
+    check_map_phase
+elif [[ "$phase" == "calibrate" ]]; then
     for path in "$run_output" "$private_output" "$train_baseline" "$val_baseline"
     do
         if [[ -e "$path" ]]; then
@@ -951,6 +961,8 @@ if ! grep -q "Using Triton/FLA GDN prefill kernel" "$vllm_log"; then
     echo "ERROR: vLLM did not confirm the Triton/FLA GDN prefill backend." >&2
     exit 1
 fi
+
+if [[ "$profile" == gvf_map ]]; then run_map_experiment; fi
 
 generate_args=(
     --domains imo_grading
