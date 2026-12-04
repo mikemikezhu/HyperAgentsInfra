@@ -4,6 +4,45 @@ This entry point uses `openai/Qwen/Qwen3.8-Flash-Next-FP8` through the existing
 LiteLLM client at `http://cn-d003.server.mila.quebec:8080/v1`. It requests CPU
 resources and does not start vLLM or load model weights.
 
+## Shared launcher for IMO Grading and Search Arena
+
+The `mila/imo-grading/qwen3.8-flash-next-fp8/` and
+`mila/search-arena/qwen3.8-flash-next-fp8/` directories contain task metadata,
+independent source pins and thin wrappers for the same nine profiles. They call
+this launcher; they do not duplicate the search, scoring or recovery code.
+`task.env` supplies the domain, training subset and dataset filename family used
+by the existing data-isolation checks. ID columns come from the evaluation
+manifest (`Grading ID` for IMO), and scoring uses the algorithm's domain adapter.
+
+The new tasks pin MAP to `b5ce3068c0ea63a7f5e21fbfcb940ea7e46a0980` and GVF to the reviewed
+conditional-reminder revision. Fetch these source commits on Mila before
+preparing experiment worktrees.
+The existing Paper Review pins, output names and inference configuration format
+are unchanged. Preparing a task never overwrites an existing source snapshot.
+
+From the Infra root, after fetching the pins and setting the environment below:
+
+```bash
+bash mila/imo-grading/qwen3.8-flash-next-fp8/prepare_worktrees.sh gvf_lambda5_sibling0
+bash mila/imo-grading/qwen3.8-flash-next-fp8/prepare_worktrees.sh gvf_map
+mila/imo-grading/qwen3.8-flash-next-fp8/token_run.sh --submit gvf_lambda5_sibling0
+mila/imo-grading/qwen3.8-flash-next-fp8/token_run.sh --submit gvf_map
+```
+
+Replace `imo-grading` with `search-arena` for Arena. All token profiles keep the
+same 36-hour CPU allocation and allocation-filling loop. Both `afterok` continuation
+and `TIMEOUT` recovery retain the task-specific wrapper/configuration. Ordinary
+`long_run.sh` segment entries remain available; MAP's entry uses the token runner.
+Outputs are under `<task>-<profile>-qwen38-flash-next-fp8-cairn/source/outputs/`.
+
+The sampling/test protocol is unchanged: compressed/GVF/MAP train 10, validation
+50, test 50 × 3 (original-full retains train 50). All three tasks optimize accuracy.
+IMO also reports normalized MAE. Arena's train/validation splits contain 98/97
+rows; the existing sampler uses their actual size. No remote search engine or new
+judge is needed for Arena: the TaskAgent compares the two recorded conversations.
+MAP checkpoint recommendations are tested at round boundaries by the existing
+MAP loop, and those test results never enter search decisions.
+
 ## Before running
 
 The model-specific `source_shas.env` pins each method's reviewed adaptation commit.

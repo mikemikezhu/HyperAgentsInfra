@@ -150,7 +150,7 @@ def repair_map(run):
             repair_usage_tail(log)
 
 
-def repair_generation(run):
+def repair_generation(run, domains):
     from generate_loop import record_completed_evaluation
     from measurement.search_time import SearchClock
 
@@ -197,7 +197,7 @@ def repair_generation(run):
     if evaluated and not any(row["version_id"] == latest for row in evaluations):
         # No later search takes place between archive append and the corresponding
         # native evaluation record. Use the engine's own score and cost definition.
-        record_completed_evaluation(str(run), ["paper_review"], latest, SearchClock(str(private)))
+        record_completed_evaluation(str(run), domains, latest, SearchClock(str(private)))
     return "resume"
 
 
@@ -366,7 +366,9 @@ if __name__ == "__main__":
     if action == "repair":
         # Native score recording may log to stdout. Reserve stdout for the phase.
         with redirect_stdout(sys.stderr):
-            phase = repair_generation(run)
+            if not arguments:
+                raise ValueError("repair requires the experiment domain")
+            phase = repair_generation(run, arguments)
         print(phase)
     elif action == "map-search":
         import generate_map_loop

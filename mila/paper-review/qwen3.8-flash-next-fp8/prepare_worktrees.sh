@@ -5,30 +5,37 @@ set -euo pipefail
 readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly repo="${HYPERAGENTS_SOURCE_REPO:-$HOME/scratch/HyperAgents/HyperAgents}"
 readonly experiment_root="${HYPERAGENTS_EXPERIMENT_ROOT:-$HOME/scratch/HyperAgents/experiments}"
-source "$script_dir/source_shas.env"
+task_dir="$script_dir"
+if [[ "${1:-}" == --task-dir ]]; then
+    task_dir="$(cd -- "${2:?missing task directory}" && pwd)"
+    shift 2
+fi
+readonly task_dir
+readonly task_slug="$(basename -- "$(dirname -- "$task_dir")")"
+source "$task_dir/task.env"
+source "$task_dir/source_shas.env"
+readonly requested_profile="${1:-}"
+
 : "${COMMON_BASE_SHA:?Fill the reviewed main adaptation commit}"
 : "${GVF_SHA:?Fill the reviewed GVF adaptation commit}"
 : "${STRUCTURED_HISTORY_SHA:?Fill the reviewed structured-history adaptation commit}"
-: "${GVF_MAP_SHA:?Fill the reviewed GVF-MAP adaptation commit}"
 
-for revision in "$COMMON_BASE_SHA" "$GVF_SHA" "$STRUCTURED_HISTORY_SHA" "$GVF_MAP_SHA"; do
+for script in "$task_dir"/*/long_run.sh; do
+    profile="$(basename -- "$(dirname -- "$script")")"
+    [[ -z "$requested_profile" || "$profile" == "$requested_profile" ]] || continue
+    case "$profile" in
+        original-full|original-compressed10) revision="$COMMON_BASE_SHA" ;;
+        structured_history) revision="$STRUCTURED_HISTORY_SHA" ;;
+        gvf_map) revision="${GVF_MAP_SHA:?Pin the reviewed multi-task MAP commit first}" ;;
+        gvf_*) revision="$GVF_SHA" ;;
+        *) echo "ERROR: unknown profile: $profile" >&2; exit 1 ;;
+    esac
     if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
         echo "ERROR: source pins must be full commit SHAs" >&2
         exit 1
     fi
     git -C "$repo" cat-file -e "${revision}^{commit}"
-done
-
-for script in "$script_dir"/*/long_run.sh; do
-    profile="$(basename -- "$(dirname -- "$script")")"
-    case "$profile" in
-        original-full|original-compressed10) revision="$COMMON_BASE_SHA" ;;
-        structured_history) revision="$STRUCTURED_HISTORY_SHA" ;;
-        gvf_map) revision="$GVF_MAP_SHA" ;;
-        gvf_*) revision="$GVF_SHA" ;;
-        *) echo "ERROR: unknown profile: $profile" >&2; exit 1 ;;
-    esac
-    source_path="$experiment_root/paper-review-${profile}-qwen38-flash-next-fp8-cairn/source"
+    source_path="$experiment_root/${task_slug}-${profile}-qwen38-flash-next-fp8-cairn/source"
     if [[ -e "$source_path" ]]; then
         if [[ "$(git -C "$source_path" rev-parse --show-toplevel)" != "$(realpath "$source_path")" ||
               "$(git -C "$source_path" rev-parse HEAD)" != "$revision" ||

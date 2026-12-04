@@ -52,7 +52,7 @@ def map_status(private, budgets):
     return finished_status(testing, unavailable)
 
 
-def single_island_status(run, private, budgets, hour_budgets):
+def single_island_status(run, private, budgets, hour_budgets, domain):
     from measurement.token_accounting import (
         cumulative_total, read_evaluation_records, scan_generation_token_totals,
     )
@@ -84,7 +84,7 @@ def single_island_status(run, private, budgets, hour_budgets):
         if checkpoint["budget"] != budget:
             raise ValueError(f"Incorrect frozen budget in {path}")
         check_formal_test_config(checkpoint)
-        if not checkpoint_tests_complete(private, checkpoint):
+        if not checkpoint_tests_complete(private, checkpoint, [domain]):
             if not materialize_checkpoint_tests(private, checkpoint):
                 testing = True
     if not finished:
@@ -96,6 +96,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("profile")
+    parser.add_argument("--domain", default="paper_review")
     parser.add_argument("--tokens", nargs="+", type=int, required=True)
     parser.add_argument("--hours", nargs="+", type=int, required=True)
     args = parser.parse_args()
@@ -103,4 +104,4 @@ if __name__ == "__main__":
     if args.profile == "gvf_map":
         print(map_status(private_dir, args.tokens))
     else:
-        print(single_island_status(args.run, private_dir, args.tokens, args.hours))
+        print(single_island_status(args.run, private_dir, args.tokens, args.hours, args.domain))

@@ -6,7 +6,15 @@ umask 077
 # Host-only Cairn entry point. Reuses the Nibi formal evaluation/search protocol;
 # the existing service handles inference, so this launcher never starts vLLM.
 readonly launcher_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-source "$launcher_dir/source_shas.env"
+task_dir="$launcher_dir"
+if [[ "${1:-}" == --task-dir ]]; then
+    task_dir="$(cd -- "${2:?missing task directory}" && pwd)"
+    shift 2
+fi
+readonly task_dir
+readonly task_slug="$(basename -- "$(dirname -- "$task_dir")")"
+source "$task_dir/task.env"
+source "$task_dir/source_shas.env"
 : "${COMMON_BASE_SHA:?Freeze the reviewed remote-api/main commit in source_shas.env}"
 : "${GVF_SHA:?Freeze the reviewed remote-api/gvf-hyperagents commit in source_shas.env}"
 : "${STRUCTURED_HISTORY_SHA:?Freeze the reviewed remote-api/ha-structured-history commit in source_shas.env}"
@@ -28,7 +36,7 @@ readonly model="openai/Qwen/Qwen3.8-Flash-Next-FP8"
 readonly api_base="http://cn-d003.server.mila.quebec:8080/v1"
 readonly tokenizer_revision="236dfdf285828023ca3bcd3f37366c58a3469b13"
 # Keep the Nibi sample seeds and measurement thresholds for the new backbone.
-readonly eval_seed_base="paper-review-qwen38-smoke-seed-0"
+readonly eval_seed_base="${task_slug}-qwen38-smoke-seed-0"
 readonly max_model_len="262144"
 readonly max_output_tokens="16384"
 readonly request_timeout_seconds="3600"
@@ -81,15 +89,15 @@ configure_profile() {
             ;;
         *) echo "ERROR: unknown profile: $requested_profile" >&2; exit 2 ;;
     esac
-    worktree_path="$experiment_root/paper-review-${requested_profile}-qwen38-flash-next-fp8-cairn/source"
-    run_id="paper_review_${requested_profile//-/_}_qwen38_flash_next_fp8_cairn_long_run1"
+    worktree_path="$experiment_root/${task_slug}-${requested_profile}-qwen38-flash-next-fp8-cairn/source"
+    run_id="${task_domain}_${requested_profile//-/_}_qwen38_flash_next_fp8_cairn_long_run1"
     if [[ "$requested_profile" == gvf_map && "$phase" == map-smoke ]]; then
-        run_id="paper_review_gvf_map_qwen38_flash_next_fp8_cairn_smoke"
+        run_id="${task_domain}_gvf_map_qwen38_flash_next_fp8_cairn_smoke"
     fi
     run_output="$worktree_path/outputs/generate_${run_id}"
     private_output="${run_output}_private"
-    train_baseline="$worktree_path/outputs/initial_paper_review_filtered_100_train_0"
-    val_baseline="$worktree_path/outputs/initial_paper_review_filtered_100_val_0"
+    train_baseline="$worktree_path/outputs/initial_${task_domain}${eval_subset}_0"
+    val_baseline="$worktree_path/outputs/initial_${task_domain}${eval_subset%_train}_val_0"
 }
 
 read_cumulative_tokens() {
@@ -108,7 +116,7 @@ read_search_status() {
 
 write_formal_results() {
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$worktree_path" \
-    "$venv_path/bin/python" -m measurement.results_export "$run_output"
+    "$venv_path/bin/python" -m measurement.results_export "$run_output" --domain "$task_domain"
 }
 
 verify_search_completion() {
@@ -197,7 +205,7 @@ verify_reached_checkpoints() {
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$worktree_path" \
     "$venv_path/bin/python" - "$run_output" "$private_output" "$max_genid" \
         "$phase" "$stop_token_budget" "${checkpoint_budgets[*]}" \
-        "${generation_checkpoints[*]}" "${search_hour_checkpoints[*]}" "$early_stop" "$(read_search_status)" <<'PY'
+        "${generation_checkpoints[*]}" "${search_hour_checkpoints[*]}" "$early_stop" "$(read_search_status)" "$task_domain" <<'PY'
 import json
 import os
 import sys
@@ -208,7 +216,7 @@ from measurement.token_accounting import (
     cumulative_total, read_evaluation_records, scan_generation_token_totals,
 )
 
-run_output, private_dir, max_genid, phase, stop_budget, tokens, generations, hours, early_stop, stop_status = sys.argv[1:]
+run_output, private_dir, max_genid, phase, stop_budget, tokens, generations, hours, early_stop, stop_status, domain = sys.argv[1:]
 with open(os.path.join(run_output, "archive.jsonl"), encoding="utf-8") as handle:
     archive = [json.loads(line) for line in handle if line.strip()][-1]
 last_generation = archive["current_genid"]
@@ -238,9 +246,9 @@ for prefix, budgets, reached, field, scale in dimensions:
             raise SystemExit(f"Reached checkpoint lacks a frozen record: {checkpoint_path}")
         with open(checkpoint_path, encoding="utf-8") as handle:
             checkpoint = json.load(handle)
-        if not checkpoint_tests_complete(private_dir, checkpoint, ["paper_review"]):
+        if not checkpoint_tests_complete(private_dir, checkpoint, [domain]):
             materialize_checkpoint_tests(private_dir, checkpoint)
-        if not checkpoint_tests_complete(private_dir, checkpoint, ["paper_review"]):
+        if not checkpoint_tests_complete(private_dir, checkpoint, [domain]):
             raise SystemExit(f"Reached checkpoint has incomplete isolated held-out tests: {checkpoint_path}")
         reached_count += 1
 if reached_count == 0 and not stop_budget and phase not in ("long-run-start", "long-run-resume"):
@@ -249,9 +257,9 @@ if early_stop == "true" and stop_status == "stopped":
     final = read_final_checkpoint(run_output)
     if final is None:
         raise SystemExit("Stopped search lacks its frozen final measurement")
-    if not checkpoint_tests_complete(private_dir, final, ["paper_review"]):
+    if not checkpoint_tests_complete(private_dir, final, [domain]):
         materialize_checkpoint_tests(private_dir, final)
-    if not checkpoint_tests_complete(private_dir, final, ["paper_review"]):
+    if not checkpoint_tests_complete(private_dir, final, [domain]):
         raise SystemExit("Final isolated held-out tests are incomplete")
     print("FINAL_MEASUREMENT_VERIFIED")
 print(f"REACHED_CHECKPOINTS_VERIFIED={reached_count}")
@@ -500,7 +508,7 @@ if [[ "$profile" == gvf_map ]]; then
     map_args=(
         --output_dir "$run_output"
         --apptainer_image "$HYPERAGENTS_APPTAINER_IMAGE"
-        --eval_subset _filtered_100_train --seed "$eval_seed_base" --eval_workers "$eval_workers"
+        --domain "$task_domain" --eval_subset "$eval_subset" --seed "$eval_seed_base" --eval_workers "$eval_workers"
         --islands 2 --steps_per_round 5 --capacity 8 --reevaluations 1
         --alpha 0.2 --beta 0.1 --max_questions 4 --max_features 2 --max_options 3
         --lineage_depth 3 --migrants 1 --train_samples 10 --val_samples 50
@@ -534,14 +542,14 @@ PYMAP
     if [[ "$phase" != map-smoke && "$map_status" != finished ]]; then
         cd "$launcher_dir/../../.."
         next_job_id="$(sbatch --parsable --dependency="afterok:$SLURM_JOB_ID" \
-            "$launcher_dir/gvf_map/long_run.sh" long-run-resume)"
+            "$task_dir/gvf_map/long_run.sh" long-run-resume)"
         echo "GVF_MAP_CONTINUATION_JOB=${next_job_id%%;*}"
     fi
     exit 0
 fi
 
 generate_args=(
-    --domains paper_review
+    --domains "$task_domain"
     --train_eval_samples "$train_eval_samples"
     --val_eval_samples "$val_eval_samples"
     --eval_workers "$eval_workers"
@@ -583,14 +591,14 @@ run_initial_baseline_split() {
     if [[ "$split" == "val" ]]; then
         num_samples="$val_eval_samples"
     fi
-    local subset="_filtered_100_${split}"
-    local baseline_name="initial_paper_review${subset}_0"
+    local subset="${eval_subset%_train}_${split}"
+    local baseline_name="initial_${task_domain}${subset}_0"
     local seed
 
     seed="$(
         "$VIRTUAL_ENV/bin/python" -c \
-            'import sys; from domains.eval_sampling import compute_eval_seed; print(compute_eval_seed(sys.argv[1], "paper_review", 0, sys.argv[2]))' \
-            "$eval_seed_base" "$split"
+            'import sys; from domains.eval_sampling import compute_eval_seed; print(compute_eval_seed(sys.argv[1], sys.argv[3], 0, sys.argv[2]))' \
+            "$eval_seed_base" "$split" "$task_domain"
     )"
 
     echo "Starting initial $split baseline with seed $seed at $(date --iso-8601=seconds)"
@@ -602,7 +610,7 @@ run_initial_baseline_split() {
     "${baseline_timer[@]}" "$VIRTUAL_ENV/bin/python" "${harness[@]}" \
         --output_dir "$worktree_path/outputs" \
         --run_id "$baseline_name" \
-        --domain paper_review \
+        --domain "$task_domain" \
         --num_samples "$num_samples" \
         --num_workers "$eval_workers" \
         --subset "$subset" \
@@ -612,7 +620,7 @@ run_initial_baseline_split() {
         --generation 0
 
     "${baseline_timer[@]}" "$VIRTUAL_ENV/bin/python" -m domains.report \
-        --domain paper_review \
+        --domain "$task_domain" \
         --dname "$worktree_path/outputs/$baseline_name"
     if [[ "$token_mode" == true ]]; then touch "$private_output/baseline-${split}.complete"; fi
 }
@@ -638,16 +646,16 @@ verify_generated_repository() {
         exit 1
     fi
     for forbidden_dataset in \
-        dataset.csv \
-        dataset_filtered_100_val.csv \
-        dataset_filtered_100_test.csv
+        "${dataset_family}.csv" \
+        "${dataset_family}${eval_subset%_train}_val.csv" \
+        "${dataset_family}${eval_subset%_train}_test.csv"
     do
-        if [[ -e "$generated_repo/domains/paper_review/$forbidden_dataset" ]]; then
+        if [[ -e "$generated_repo/$forbidden_dataset" ]]; then
             echo "ERROR: validation/test data leaked into the generated repository: $forbidden_dataset" >&2
             exit 1
         fi
     done
-    if [[ ! -e "$generated_repo/domains/paper_review/dataset_filtered_100_train.csv" ]]; then
+    if [[ ! -e "$generated_repo/${dataset_family}${eval_subset}.csv" ]]; then
         echo "ERROR: training data is missing from the generated repository." >&2
         exit 1
     fi
@@ -664,7 +672,7 @@ verify_generated_repository() {
         fi
     fi
 
-    "$VIRTUAL_ENV/bin/python" - "$run_output" "$val_eval_samples" <<'PY'
+    "$VIRTUAL_ENV/bin/python" - "$run_output" "$val_eval_samples" "$task_domain" <<'PY'
 import json
 import os
 import sys
@@ -673,14 +681,14 @@ import pandas as pd
 
 run_output = os.path.abspath(sys.argv[1])
 expected_count = int(sys.argv[2])
-val_dir = os.path.join(run_output, "gen_initial", "paper_review_eval_val")
+val_dir = os.path.join(run_output, "gen_initial", f"{sys.argv[3]}_eval_val")
 predictions = pd.read_csv(os.path.join(val_dir, "predictions.csv"), dtype=str)
-if set(predictions.columns) != {"question_id", "prediction"}:
+manifest = json.load(open(os.path.join(val_dir, "eval_manifest.json"), encoding="utf-8"))
+if set(predictions.columns) != {manifest["question_id_key"], "prediction"}:
     raise SystemExit(
         "Initial validation artifact is not label-free: "
         + repr(list(predictions.columns))
     )
-manifest = json.load(open(os.path.join(val_dir, "eval_manifest.json"), encoding="utf-8"))
 if manifest.get("num_samples") != expected_count:
     raise SystemExit(
         f"Initial validation manifest has {manifest.get('num_samples')} samples; "

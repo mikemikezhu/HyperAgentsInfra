@@ -3,13 +3,13 @@ submit_continuation() {
     # Wrappers locate the shared launcher relative to SLURM_SUBMIT_DIR.
     local next_job_id
     cd "$launcher_dir/../../.."
-    next_job_id="$("$launcher_dir/token_run.sh" --submit-afterok "$profile" long-run-resume "$SLURM_JOB_ID")"
+    next_job_id="$("$task_dir/token_run.sh" --submit-afterok "$profile" long-run-resume "$SLURM_JOB_ID")"
     echo "CONTINUATION_JOB=${next_job_id%%;*} PROFILE=$profile"
 }
 
 long_run_status() {
     PYTHONPATH="$worktree_path" "$venv_path/bin/python" "$launcher_dir/long_run_status.py" \
-        "$run_output" "$profile" --tokens "${token_budgets[@]}" --hours "${search_hour_checkpoints[@]}"
+        "$run_output" "$profile" --domain "$task_domain" --tokens "${token_budgets[@]}" --hours "${search_hour_checkpoints[@]}"
 }
 
 allocation_end_time() {
@@ -75,7 +75,7 @@ arm_timeout_recovery() {
     mv "$private_output/token_job.new" "$private_output/token_job"
     (cd "$launcher_dir/../../.." && sbatch --parsable --kill-on-invalid-dep=yes \
         --dependency="afternotok:$SLURM_JOB_ID" "$launcher_dir/timeout_recovery.sh" \
-        "$SLURM_JOB_ID" "$launcher_dir/token_run.sh" "$profile")
+        "$SLURM_JOB_ID" "$task_dir/token_run.sh" "$profile")
 }
 
 run_single_island_unit() {
@@ -109,7 +109,7 @@ run_token_search() {
         if [[ "$phase" == long-run-start ]]; then
             bootstrap=true
         elif [[ "$phase" == long-run-recover ]]; then
-            recovery_mode="$("$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" repair "$run_output")"
+            recovery_mode="$("$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" repair "$run_output" "$task_domain")"
             if [[ "$recovery_mode" == bootstrap ]]; then bootstrap=true; fi
         fi
         if [[ "$bootstrap" == false ]]; then
