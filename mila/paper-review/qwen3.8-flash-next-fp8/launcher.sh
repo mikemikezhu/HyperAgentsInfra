@@ -35,15 +35,13 @@ readonly gvf_sha="$GVF_SHA"
 readonly model="openai/Qwen/Qwen3.8-Flash-Next-FP8"
 readonly api_base="http://cn-d003.server.mila.quebec:8080/v1"
 readonly tokenizer_revision="236dfdf285828023ca3bcd3f37366c58a3469b13"
-# Keep the Nibi sample seeds and measurement thresholds for the new backbone.
+# Keep the Nibi sample seeds for the new backbone.
 readonly eval_seed_base="${task_slug}-qwen38-smoke-seed-0"
 readonly max_model_len="262144"
 readonly max_output_tokens="16384"
 readonly request_timeout_seconds="3600"
 readonly eval_workers="1"
-readonly -a token_budgets=(6000000 12000000 24000000 48000000 96000000 192000000)
 readonly -a generation_checkpoints=(0 5 10 15 20 25 30)
-readonly -a search_hour_checkpoints=(2 4 6 8 10 12)
 
 usage() {
     if [[ "${token_mode:-false}" == true ]]; then
@@ -51,7 +49,7 @@ usage() {
         return
     fi
     echo "Usage: $0 <profile> long-run-start|long-run-resume <segment-end> [stop-token-budget] [--generation_limit N] [--early_stop true|false] [--early_stop_min_generations N] [--early_stop_patience N]" >&2
-    echo "GVF-MAP: $0 gvf_map long-run-start|long-run-resume 1 192000000, or $0 gvf_map map-smoke" >&2
+    echo "GVF-MAP: $0 gvf_map long-run-start|long-run-resume 1 ${token_budgets[-1]}, or $0 gvf_map map-smoke" >&2
 }
 
 configure_profile() {
@@ -512,7 +510,7 @@ if [[ "$profile" == gvf_map ]]; then
         --islands 2 --steps_per_round 5 --capacity 8 --reevaluations 1
         --alpha 0.2 --beta 0.1 --max_questions 4 --max_features 2 --max_options 3
         --lineage_depth 3 --migrants 1 --train_samples 10 --val_samples 50
-        --test_samples 50 --test_repeats 3 --stop_token_budget 192000000
+        --test_samples 50 --test_repeats 3 --stop_token_budget "${token_budgets[-1]}"
         --token_checkpoints "${token_budgets[@]}"
         --hour_checkpoints "${search_hour_checkpoints[@]}"
     )
