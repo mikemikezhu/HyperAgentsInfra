@@ -14,7 +14,7 @@ set -euo pipefail
 
 export HYPERAGENTS_API_BASE="http://cn-d003.server.mila.quebec:8080/v1"
 export HYPERAGENTS_API_KEY="$LITELLM_KEY"
-export HYPERAGENTS_SOURCE_DIR="$PWD/HyperAgents"
+export HYPERAGENTS_SOURCE_DIR="$PWD/HyperAgents-gvf-map-remote-api"
 export LITELLM_LOCAL_MODEL_COST_MAP=True
 export TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1
 
