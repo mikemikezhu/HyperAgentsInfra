@@ -14,18 +14,16 @@ this launcher; they do not duplicate the search, scoring or recovery code.
 by the existing data-isolation checks. ID columns come from the evaluation
 manifest (`Grading ID` for IMO), and scoring uses the algorithm's domain adapter.
 
-The new tasks pin MAP to `b5ce3068c0ea63a7f5e21fbfcb940ea7e46a0980` and GVF to the reviewed
-conditional-reminder revision. Fetch these source commits on Mila before
-preparing experiment worktrees.
-The existing Paper Review pins, output names and inference configuration format
-are unchanged. Preparing a task never overwrites an existing source snapshot.
+Paper Review and IMO Grading pin the same Baseline, QA and QA-MAP commits
+in their respective `source_shas.env` files. Search Arena has separate pins.
+Keep the original pins and source snapshots for queued or continuing jobs.
 
 From the Infra root, after fetching the pins and setting the environment below:
 
 ```bash
-bash mila/imo-grading/qwen3.8-flash-next-fp8/prepare_worktrees.sh gvf_lambda5_sibling0
+bash mila/imo-grading/qwen3.8-flash-next-fp8/prepare_worktrees.sh gvf_lambda10_sibling0
 bash mila/imo-grading/qwen3.8-flash-next-fp8/prepare_worktrees.sh gvf_map
-mila/imo-grading/qwen3.8-flash-next-fp8/token_run.sh --submit gvf_lambda5_sibling0
+mila/imo-grading/qwen3.8-flash-next-fp8/token_run.sh --submit gvf_lambda10_sibling0
 mila/imo-grading/qwen3.8-flash-next-fp8/token_run.sh --submit gvf_map
 ```
 
@@ -35,11 +33,12 @@ and `TIMEOUT` recovery retain the task-specific wrapper/configuration. Ordinary
 `long_run.sh` segment entries remain available; MAP's entry uses the token runner.
 Outputs are under `<task>-<profile>-qwen38-flash-next-fp8-cairn/source/outputs/`.
 
-For a fixed Meta Agent, first pin a revision that supports fixed editing under
-Apptainer. Append `--run_baseline no_selfimprove` to both `prepare_worktrees.sh`
-and the launch or manual resume command. This uses a separate `<task>-fixed-<profile>`
-directory. Automatic continuations and timeout recovery carry the option forward.
-Omit it to let the Meta Agent evolve.
+For Code Search on Paper Review and IMO Grading, append
+`--run_baseline no_selfimprove` to both `prepare_worktrees.sh` and the launch
+or manual resume command. This fixes the Meta Agent and uses a separate
+`<task>-fixed-<profile>` directory. Automatic continuations and timeout recovery
+carry the option forward. Omit it for Recursive Code Search, where the Meta
+Agent evolves. The Task Agent evolves in both settings.
 
 The sampling/test protocol is unchanged: compressed/GVF/MAP train 10, validation
 50, test 50 × 3 (original-full retains train 50). All three tasks optimize accuracy.
@@ -82,26 +81,26 @@ Source worktrees are detached at their pinned commits under:
     paper-review-<profile>-qwen38-flash-next-fp8-cairn/source/
 ```
 
-The four main profiles use the following Paper Review protocols.
+Paper Review and IMO Grading use these main profiles for both search frameworks.
 
 | Profile | Train / validation | Search |
 | --- | --- | --- |
-| `original-full` | 50 / 50 | Original sampling and staged evaluation |
-| `original-compressed10` | 10 / 50 | Compressed baseline, random per generation |
-| `gvf_lambda5_sibling0` | 10 / 50 | GVF, selection λ=5, zero siblings |
-| `gvf_map` | 10 / 50 | Two islands, shared batch per round |
+| `original-compressed10` | 10 / 50 | Baseline, selection λ=10, random per generation |
+| `gvf_lambda10_sibling0` | 10 / 50 | QA, selection λ=10, zero siblings |
+| `gvf_map` | 10 / 50 | QA-MAP, two islands, shared batch per round |
 
-The original and compressed baselines use selection λ=10. Comparing the
-compressed baseline with the main GVF arm therefore varies both GVF and
-selection sharpness. The existing sibling-free GVF λ=10 profile provides
-the matched-λ comparison. A sibling-free λ=1 profile is also available.
+Each condition uses one search run with staged evaluation disabled. QA and
+QA-MAP keep the Question Module fixed while generating questions and answers
+dynamically. Leave QA's `--edit_question_module` option unset for these runs.
+`original-full` and `gvf_lambda5_sibling0` remain available for historical comparisons.
 
-Each profile gets **192M search tokens per run**. Report held-out performance
-at **6M, 12M, 24M, 48M, 96M and 192M**. Both MAP islands share the same budget.
+Paper Review uses **192M** search tokens per run, with checkpoints at **6M,
+12M, 24M, 48M, 96M and 192M**. IMO Grading adds a **384M** checkpoint and
+uses **384M** search tokens per run. Both MAP islands share the task budget.
 Held-out evaluations use 50 samples and three repeats, outside the search budget.
-The launcher also retains the MAP 2/4/6/8/10/12 active-search-hour checkpoints.
+Active search time checkpoints are 2, 4, 6, 8, 10, 12, 24, 48, 72 and 96 hours.
 Token thresholds are checked at the engine's accounting boundaries. In-flight work can
-finish beyond 192M. Recommendations use only evaluations eligible at each threshold.
+finish beyond the budget. Recommendations use only evaluations eligible at each threshold.
 A threshold with no eligible recommendation is reported as unavailable and cannot
 be completed with a later version.
 
@@ -111,7 +110,7 @@ Each has one evaluation worker (one per island for MAP). Submit from the Infra
 root with the shared wrapper.
 
 ```bash
-mila/paper-review/qwen3.8-flash-next-fp8/token_run.sh --submit original-full
+mila/paper-review/qwen3.8-flash-next-fp8/token_run.sh --submit original-compressed10
 ```
 
 Within the allocation the launcher repeatedly advances one generation or one MAP
@@ -128,7 +127,7 @@ attempts are spaced by at least one minute and use the same time check. Once the
 complete, the current job exits immediately. The estimate cannot guarantee that
 an unusually slow generation, round or held-out evaluation will fit.
 
-At the start of each 192M job Slurm registers a five-minute CPU watcher with
+At the start of each token job Slurm registers a five-minute CPU watcher with
 `afternotok` and `--kill-on-invalid-dep=yes`. A successful job automatically
 retires its watcher. On failure the watcher checks the parent allocation with
 `sacct` (or the controller while accounting catches up). Only a confirmed `TIMEOUT` submits a fresh 36-hour allocation; a
