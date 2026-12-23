@@ -10,4 +10,4 @@
 
 set -euo pipefail
 readonly launcher_path="${SLURM_SUBMIT_DIR:?Submit from the HyperAgentsInfra root}/mila/imo-grading/qwen3.8-flash-next-fp8/launcher.sh"
-exec "$launcher_path" --token-run gvf_map "${1:-long-run-start}"
+exec "$launcher_path" --token-run gvf_map "$@"

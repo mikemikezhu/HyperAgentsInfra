@@ -28,7 +28,7 @@ for ((attempt=0; attempt<45; attempt++)); do
     esac
     case "$state" in
         TIMEOUT)
-            job="$("$wrapper" --submit-afterok "$profile" long-run-recover "$parent")"
+            job="$("$wrapper" --submit-afterok "$profile" long-run-recover "$parent" "${@:4}")"
             echo "TIMEOUT_PARENT=$parent RECOVERY_JOB=$job"
             exit 0 ;;
         ""|PENDING|RUNNING|COMPLETING|CONFIGURING|SUSPENDED) sleep 5 ;;

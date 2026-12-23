@@ -35,6 +35,12 @@ and `TIMEOUT` recovery retain the task-specific wrapper/configuration. Ordinary
 `long_run.sh` segment entries remain available; MAP's entry uses the token runner.
 Outputs are under `<task>-<profile>-qwen38-flash-next-fp8-cairn/source/outputs/`.
 
+For a fixed Meta Agent, first pin a revision that supports fixed editing under
+Apptainer. Append `--run_baseline no_selfimprove` to both `prepare_worktrees.sh`
+and the launch or manual resume command. This uses a separate `<task>-fixed-<profile>`
+directory. Automatic continuations and timeout recovery carry the option forward.
+Omit it to let the Meta Agent evolve.
+
 The sampling/test protocol is unchanged: compressed/GVF/MAP train 10, validation
 50, test 50 × 3 (original-full retains train 50). All three tasks optimize accuracy.
 IMO also reports normalized MAE. Arena's train/validation splits contain 98/97

@@ -14,6 +14,8 @@ readonly task_dir
 readonly task_slug="$(basename -- "$(dirname -- "$task_dir")")"
 source "$task_dir/task.env"
 source "$task_dir/source_shas.env"
+source "$script_dir/baseline_args.sh"
+(( $# <= 1 )) || { echo "Usage: $0 [profile] [--run_baseline no_selfimprove]" >&2; exit 2; }
 readonly requested_profile="${1:-}"
 
 : "${COMMON_BASE_SHA:?Fill the reviewed main adaptation commit}"
@@ -35,7 +37,7 @@ for script in "$task_dir"/*/long_run.sh; do
         exit 1
     fi
     git -C "$repo" cat-file -e "${revision}^{commit}"
-    source_path="$experiment_root/${task_slug}-${profile}-qwen38-flash-next-fp8-cairn/source"
+    source_path="$experiment_root/${task_slug}-${profile_prefix}${profile}-qwen38-flash-next-fp8-cairn/source"
     if [[ -e "$source_path" ]]; then
         if [[ "$(git -C "$source_path" rev-parse --show-toplevel)" != "$(realpath "$source_path")" ||
               "$(git -C "$source_path" rev-parse HEAD)" != "$revision" ||
@@ -52,7 +54,7 @@ for script in "$task_dir"/*/long_run.sh; do
         git -C "$repo" worktree add --detach "$source_path" "$revision"
     fi
     mkdir -p "$source_path/outputs"
-    printf 'PREPARED: %s -> %s\n' "$profile" "$revision"
+    printf 'PREPARED: %s -> %s\n' "${profile_prefix}${profile}" "$revision"
 done
 
 printf 'MILA_CAIRN_WORKTREES_PREPARED; existing outputs were preserved.\n'

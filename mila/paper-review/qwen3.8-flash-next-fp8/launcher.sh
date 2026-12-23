@@ -15,6 +15,7 @@ readonly task_dir
 readonly task_slug="$(basename -- "$(dirname -- "$task_dir")")"
 source "$task_dir/task.env"
 source "$task_dir/source_shas.env"
+source "$launcher_dir/baseline_args.sh"
 : "${COMMON_BASE_SHA:?Freeze the reviewed remote-api/main commit in source_shas.env}"
 : "${GVF_SHA:?Freeze the reviewed remote-api/gvf-hyperagents commit in source_shas.env}"
 : "${STRUCTURED_HISTORY_SHA:?Freeze the reviewed remote-api/ha-structured-history commit in source_shas.env}"
@@ -45,10 +46,10 @@ readonly -a generation_checkpoints=(0 5 10 15 20 25 30)
 
 usage() {
     if [[ "${token_mode:-false}" == true ]]; then
-        echo "Usage: token_run.sh <profile> [long-run-start|long-run-resume]" >&2
+        echo "Usage: token_run.sh <profile> [long-run-start|long-run-resume] [--run_baseline no_selfimprove]" >&2
         return
     fi
-    echo "Usage: $0 <profile> long-run-start|long-run-resume <segment-end> [stop-token-budget] [--generation_limit N] [--early_stop true|false] [--early_stop_min_generations N] [--early_stop_patience N]" >&2
+    echo "Usage: $0 <profile> long-run-start|long-run-resume <segment-end> [stop-token-budget] [--generation_limit N] [--early_stop true|false] [--early_stop_min_generations N] [--early_stop_patience N] [--run_baseline no_selfimprove]" >&2
     echo "GVF-MAP: $0 gvf_map long-run-start|long-run-resume 1 ${token_budgets[-1]}, or $0 gvf_map map-smoke" >&2
 }
 
@@ -87,10 +88,11 @@ configure_profile() {
             ;;
         *) echo "ERROR: unknown profile: $requested_profile" >&2; exit 2 ;;
     esac
-    worktree_path="$experiment_root/${task_slug}-${requested_profile}-qwen38-flash-next-fp8-cairn/source"
-    run_id="${task_domain}_${requested_profile//-/_}_qwen38_flash_next_fp8_cairn_long_run1"
+    experiment_profile="${profile_prefix}${requested_profile}"
+    worktree_path="$experiment_root/${task_slug}-${experiment_profile}-qwen38-flash-next-fp8-cairn/source"
+    run_id="${task_domain}_${experiment_profile//-/_}_qwen38_flash_next_fp8_cairn_long_run1"
     if [[ "$requested_profile" == gvf_map && "$phase" == map-smoke ]]; then
-        run_id="${task_domain}_gvf_map_qwen38_flash_next_fp8_cairn_smoke"
+        run_id="${task_domain}_${experiment_profile//-/_}_qwen38_flash_next_fp8_cairn_smoke"
     fi
     run_output="$worktree_path/outputs/generate_${run_id}"
     private_output="${run_output}_private"
@@ -455,7 +457,7 @@ mkdir -p "$HYPERAGENTS_APPTAINER_RUNTIME"
 
 # Record only public settings. On resume, a different deployment/configuration
 # is a new experiment, not a continuation of these checkpoints.
-"$VIRTUAL_ENV/bin/python" - "$private_output" "$phase" "$expected_source_sha" "$profile" "$tokenizer_revision" "$eval_workers" <<'PYCONFIG'
+"$VIRTUAL_ENV/bin/python" - "$private_output" "$phase" "$expected_source_sha" "$experiment_profile" "$tokenizer_revision" "$eval_workers" <<'PYCONFIG'
 import hashlib
 import json
 import os
@@ -495,7 +497,7 @@ PYCONFIG
 
 if [[ "$token_mode" == true ]]; then arm_timeout_recovery; fi
 
-echo "PROFILE=$profile"
+echo "PROFILE=$experiment_profile"
 echo "PHASE=$phase"
 echo "SOURCE_SHA=$expected_source_sha"
 echo "MODEL=$model"
@@ -504,6 +506,7 @@ echo "RUN_OUTPUT=$run_output"
 if [[ "$profile" == gvf_map ]]; then
     # Reuse the Nibi MAP protocol with the existing Mila inference environment.
     map_args=(
+        "${baseline_args[@]}"
         --output_dir "$run_output"
         --apptainer_image "$HYPERAGENTS_APPTAINER_IMAGE"
         --domain "$task_domain" --eval_subset "$eval_subset" --seed "$eval_seed_base" --eval_workers "$eval_workers"
@@ -540,13 +543,14 @@ PYMAP
     if [[ "$phase" != map-smoke && "$map_status" != finished ]]; then
         cd "$launcher_dir/../../.."
         next_job_id="$(sbatch --parsable --dependency="afterok:$SLURM_JOB_ID" \
-            "$task_dir/gvf_map/long_run.sh" long-run-resume)"
+            "$task_dir/gvf_map/long_run.sh" long-run-resume "${baseline_args[@]}")"
         echo "GVF_MAP_CONTINUATION_JOB=${next_job_id%%;*}"
     fi
     exit 0
 fi
 
 generate_args=(
+    "${baseline_args[@]}"
     --domains "$task_domain"
     --train_eval_samples "$train_eval_samples"
     --val_eval_samples "$val_eval_samples"
