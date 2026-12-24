@@ -29,6 +29,7 @@ for script in "$task_dir"/*/long_run.sh; do
         original-full|original-compressed10) revision="$COMMON_BASE_SHA" ;;
         structured_history) revision="$STRUCTURED_HISTORY_SHA" ;;
         gvf_map) revision="${GVF_MAP_SHA:?Pin the reviewed multi-task MAP commit first}" ;;
+        map_only) revision="${MAP_SHA:?Pin the reviewed MAP-Only commit first}" ;;
         gvf_*) revision="$GVF_SHA" ;;
         *) echo "ERROR: unknown profile: $profile" >&2; exit 1 ;;
     esac

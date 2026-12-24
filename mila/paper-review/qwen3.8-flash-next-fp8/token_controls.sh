@@ -98,9 +98,9 @@ run_token_search() {
     }
     status=searching
     bootstrap=false
-    if [[ "$profile" == gvf_map ]]; then
+    if [[ "$use_map" == 1 ]]; then
         if [[ "$phase" == long-run-recover ]]; then
-            "$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" repair-map "$run_output"
+            "$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" repair-map "$run_output" "$profile"
         fi
         if [[ "$phase" != long-run-start && -f "$private_output/state.json" ]]; then
             status="$(long_run_status)"
@@ -133,9 +133,9 @@ PY
     while [[ "$status" != complete ]]; do
         started="$(date +%s)"
         prior_status="$status"
-        if [[ "$profile" == gvf_map ]]; then
+        if [[ "$use_map" == 1 ]]; then
             unit_args=(--max_rounds_this_job 1)
-            "$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" map-search "$run_output" \
+            "$VIRTUAL_ENV/bin/python" "$launcher_dir/token_recovery.py" map-search "$run_output" "$profile" \
                 "${map_args[@]}" "${unit_args[@]}"
         else
             if [[ "$first_unit" == true && "$bootstrap" == true ]]; then
@@ -151,7 +151,7 @@ PY
             complete|searching|testing) ;;
             *) echo "ERROR: unexpected long-run status: $status" >&2; exit 1 ;;
         esac
-        if [[ "$profile" != gvf_map ]]; then
+        if [[ "$use_map" != 1 ]]; then
             verify_search_completion "$generation_target"
             write_formal_results
             # The engine and its archive/test verifiers returned. Its active-unit

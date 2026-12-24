@@ -50,7 +50,7 @@ usage() {
         return
     fi
     echo "Usage: $0 <profile> long-run-start|long-run-resume <segment-end> [stop-token-budget] [--generation_limit N] [--early_stop true|false] [--early_stop_min_generations N] [--early_stop_patience N] [--run_baseline no_selfimprove]" >&2
-    echo "GVF-MAP: $0 gvf_map long-run-start|long-run-resume 1 ${token_budgets[-1]}, or $0 gvf_map map-smoke" >&2
+    echo "MAP: $0 <gvf_map|map_only> long-run-start|long-run-resume 1 ${token_budgets[-1]}, or $0 <gvf_map|map_only> map-smoke" >&2
 }
 
 configure_profile() {
@@ -61,6 +61,7 @@ configure_profile() {
     selection_lambda=10
     parent_selection=score_child_prop
     use_gvf=0
+    use_map=0
     skip_staged_eval=1
     case "$requested_profile" in
         original-full)
@@ -71,7 +72,14 @@ configure_profile() {
             ;;
         original-compressed10) expected_source_sha="$common_base_sha" ;;
         structured_history) expected_source_sha="$STRUCTURED_HISTORY_SHA" ;;
-        gvf_map) expected_source_sha="${GVF_MAP_SHA:?Freeze the reviewed remote-api/gvf-map-hyperagents commit}" ;;
+        gvf_map)
+            use_map=1
+            expected_source_sha="${GVF_MAP_SHA:?Freeze the reviewed remote-api/gvf-map-hyperagents commit}"
+            ;;
+        map_only)
+            use_map=1
+            expected_source_sha="${MAP_SHA:?Freeze the reviewed remote-api/map-hyperagents commit}"
+            ;;
         gvf_lambda1_sibling0|gvf_lambda5_sibling0|gvf_lambda10_sibling0)
             expected_source_sha="$gvf_sha"
             use_gvf=1
@@ -91,7 +99,7 @@ configure_profile() {
     experiment_profile="${profile_prefix}${requested_profile}"
     worktree_path="$experiment_root/${task_slug}-${experiment_profile}-qwen38-flash-next-fp8-cairn/source"
     run_id="${task_domain}_${experiment_profile//-/_}_qwen38_flash_next_fp8_cairn_long_run1"
-    if [[ "$requested_profile" == gvf_map && "$phase" == map-smoke ]]; then
+    if [[ "$use_map" == 1 && "$phase" == map-smoke ]]; then
         run_id="${task_domain}_${experiment_profile//-/_}_qwen38_flash_next_fp8_cairn_smoke"
     fi
     run_output="$worktree_path/outputs/generate_${run_id}"
@@ -319,7 +327,7 @@ configure_profile "$profile"
 
 case "$phase" in
     map-smoke)
-        [[ "$profile" == gvf_map && "$#" -eq 2 ]] || { usage >&2; exit 2; }
+        [[ "$use_map" == 1 && "$#" -eq 2 ]] || { usage >&2; exit 2; }
         readonly max_generation_target=1
         ;;
     long-run-start|long-run-resume)
@@ -409,15 +417,15 @@ elif [[ "$phase" == long-run-resume && -f "$private_output/token_job" ]]; then
     exit 1
 fi
 
-if [[ "$profile" == gvf_map ]]; then
+if [[ "$use_map" == 1 ]]; then
     case "$phase" in
         long-run-start|map-smoke)
             [[ ! -e "$run_output" && ! -e "$private_output" ]] || {
-                echo "ERROR: GVF-MAP start output already exists; use a fresh smoke output or long-run-resume." >&2; exit 1;
+                echo "ERROR: $profile start output already exists; use a fresh smoke output or long-run-resume." >&2; exit 1;
             }
             ;;
         long-run-resume)
-            [[ -f "$private_output/state.json" ]] || { echo "ERROR: GVF-MAP state missing." >&2; exit 1; }
+            [[ -f "$private_output/state.json" ]] || { echo "ERROR: $profile state missing." >&2; exit 1; }
             ;;
     esac
 elif [[ "$phase" == long-run-start ]]; then
@@ -503,7 +511,7 @@ echo "SOURCE_SHA=$expected_source_sha"
 echo "MODEL=$model"
 echo "RUN_OUTPUT=$run_output"
 
-if [[ "$profile" == gvf_map ]]; then
+if [[ "$use_map" == 1 ]]; then
     # Reuse the Nibi MAP protocol with the existing Mila inference environment.
     map_args=(
         "${baseline_args[@]}"
@@ -511,12 +519,15 @@ if [[ "$profile" == gvf_map ]]; then
         --apptainer_image "$HYPERAGENTS_APPTAINER_IMAGE"
         --domain "$task_domain" --eval_subset "$eval_subset" --seed "$eval_seed_base" --eval_workers "$eval_workers"
         --islands 2 --steps_per_round 5 --capacity 8 --reevaluations 1
-        --alpha 0.2 --beta 0.1 --max_questions 4 --max_features 2 --max_options 3
+        --alpha 0.2 --beta 0.1
         --lineage_depth 3 --migrants 1 --train_samples 10 --val_samples 50
         --test_samples 50 --test_repeats 3 --stop_token_budget "${token_budgets[-1]}"
         --token_checkpoints "${token_budgets[@]}"
         --hour_checkpoints "${search_hour_checkpoints[@]}"
     )
+    if [[ "$profile" == gvf_map ]]; then
+        map_args+=(--max_questions 4 --max_features 2 --max_options 3)
+    fi
     if [[ "$token_mode" == true ]]; then run_token_search; exit 0; fi
     if [[ "$phase" == map-smoke ]]; then
         map_args+=(--steps_per_round 1 --capacity 2 --train_samples 2 --val_samples 2
@@ -527,10 +538,10 @@ if [[ "$profile" == gvf_map ]]; then
     else
         "$VIRTUAL_ENV/bin/python" generate_map_loop.py "${map_args[@]}" --max_rounds_this_job 1
     fi
-    "$VIRTUAL_ENV/bin/python" - "$private_output/state.json" <<'PYMAP'
+    "$VIRTUAL_ENV/bin/python" - "$private_output/state.json" "$profile" <<'PYMAP'
 import json, sys
 state = json.load(open(sys.argv[1]))
-print('GVF_MAP_STATUS:', state['status'], 'round:', state['round'], 'attempts:', state['attempts'])
+print(sys.argv[2].upper() + '_STATUS:', state['status'], 'round:', state['round'], 'attempts:', state['attempts'])
 if state['status'] == 'finished':
     pending = [key for key, value in state['checkpoints'].items() if value['test_status'] == 'pending']
     if pending:
@@ -543,8 +554,8 @@ PYMAP
     if [[ "$phase" != map-smoke && "$map_status" != finished ]]; then
         cd "$launcher_dir/../../.."
         next_job_id="$(sbatch --parsable --dependency="afterok:$SLURM_JOB_ID" \
-            "$task_dir/gvf_map/long_run.sh" long-run-resume "${baseline_args[@]}")"
-        echo "GVF_MAP_CONTINUATION_JOB=${next_job_id%%;*}"
+            "$task_dir/$profile/long_run.sh" long-run-resume "${baseline_args[@]}")"
+        echo "${profile^^}_CONTINUATION_JOB=${next_job_id%%;*}"
     fi
     exit 0
 fi

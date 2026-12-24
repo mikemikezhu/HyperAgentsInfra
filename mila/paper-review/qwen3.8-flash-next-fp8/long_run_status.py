@@ -101,7 +101,7 @@ if __name__ == "__main__":
     parser.add_argument("--hours", nargs="+", type=int, required=True)
     args = parser.parse_args()
     private_dir = Path(str(args.run) + "_private")
-    if args.profile == "gvf_map":
+    if args.profile in ("gvf_map", "map_only"):
         print(map_status(private_dir, args.tokens))
     else:
         print(single_island_status(args.run, private_dir, args.tokens, args.hours, args.domain))

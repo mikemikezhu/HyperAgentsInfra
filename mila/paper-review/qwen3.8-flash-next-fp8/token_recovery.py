@@ -129,8 +129,11 @@ def install_map_writes():
     docker_utils.copy_from_container = copy_artifact
 
 
-def repair_map(run):
-    from gvf.backfill import reset_to_commit
+def repair_map(run, profile):
+    if profile == "map_only":
+        from gvf.orchestrator import reset_to_commit
+    else:
+        from gvf.backfill import reset_to_commit
 
     # The MAP coordinator journals each operation and holds its original root
     # commit. An interrupted mutation can leave the disposable checkout dirty.
@@ -372,15 +375,16 @@ if __name__ == "__main__":
         print(phase)
     elif action == "map-search":
         import generate_map_loop
-        # Spawn workers import this initializer by module name. The coordinator
-        # also merges QA records when migrating versions between islands.
-        from token_recovery import install_map_writes as initialize_worker
-        install_gvf_writes()
-        generate_map_loop.ProcessPoolExecutor = partial(
-            generate_map_loop.ProcessPoolExecutor, initializer=initialize_worker)
+        profile, *arguments = arguments
+        if profile == "gvf_map":
+            # Only QA-MAP writes question artifacts or merges answer records.
+            from token_recovery import install_map_writes as initialize_worker
+            install_gvf_writes()
+            generate_map_loop.ProcessPoolExecutor = partial(
+                generate_map_loop.ProcessPoolExecutor, initializer=initialize_worker)
         generate_map_loop.run_search(generate_map_loop.parse_args(arguments))
     elif action == "repair-map":
-        repair_map(run)
+        repair_map(run, arguments[0])
     elif action == "release":
         progress = Path(str(run) + "_private") / "token_progress"
         if progress.exists():

@@ -8,14 +8,16 @@ resources and does not start vLLM or load model weights.
 
 The `mila/imo-grading/qwen3.8-flash-next-fp8/` and
 `mila/search-arena/qwen3.8-flash-next-fp8/` directories contain task metadata,
-independent source pins and thin wrappers for the same nine profiles. They call
+independent source pins and thin wrappers for the shared profiles. They call
 this launcher; they do not duplicate the search, scoring or recovery code.
 `task.env` supplies the domain, training subset and dataset filename family used
 by the existing data-isolation checks. ID columns come from the evaluation
 manifest (`Grading ID` for IMO), and scoring uses the algorithm's domain adapter.
 
-Paper Review and IMO Grading pin the same Baseline, QA and QA-MAP commits
+Paper Review and IMO Grading pin the same Baseline, QA, MAP-Only and QA-MAP commits
 in their respective `source_shas.env` files. Search Arena has separate pins.
+Set `MAP_SHA` to the reviewed `remote-api/map-hyperagents` commit in both files
+before preparing MAP-Only or all profiles. Search Arena has no MAP-Only profile.
 Keep the original pins and source snapshots for queued or continuing jobs.
 
 From the Infra root, after fetching the pins and setting the environment below:
@@ -87,7 +89,14 @@ Paper Review and IMO Grading use these main profiles for both search frameworks.
 | --- | --- | --- |
 | `original-compressed10` | 10 / 50 | Baseline, selection λ=10, random per generation |
 | `gvf_lambda10_sibling0` | 10 / 50 | QA, selection λ=10, zero siblings |
+| `map_only` | 10 / 50 | MAP-Only, fixed code length and diversity on a 3 × 3 grid |
 | `gvf_map` | 10 / 50 | QA-MAP, two islands, shared batch per round |
+
+For MAP-Only, pass `map_only` to both `prepare_worktrees.sh` and
+`token_run.sh --submit`. The two islands share a batch, a reference set of up
+to 20 programs, a diversity cache and running min/max bounds. The search
+restores these from `state.json` at each round and on recovery. Both MAP
+profiles use the same selection, re-evaluation and migration settings.
 
 Each condition uses one search run with staged evaluation disabled. QA and
 QA-MAP keep the Question Module fixed while generating questions and answers
@@ -105,7 +114,7 @@ A threshold with no eligible recommendation is reported as unavailable and canno
 be completed with a later version.
 
 All Paper Review runs on the Mila remote API request 1 CPU on `unkillable-cpu`, including smoke
-and generation/wallclock runs. The nine token profiles request 8 GB and 36 hours.
+and generation/wallclock runs. The token profiles request 8 GB and 36 hours.
 Each has one evaluation worker (one per island for MAP). Submit from the Infra
 root with the shared wrapper.
 
@@ -145,8 +154,8 @@ released after a verified unit. MAP resumes its native island operations and
 completed held-out repeats. GVF history updates and MAP question artifacts become
 visible only after a complete write. An outstanding API request may have to run again.
 
-Use `token_run.sh --submit <profile>` for all nine token profiles. `gvf_map/long_run.sh`
-also starts the MAP token run. The eight single-island `<profile>/long_run.sh`
+Use `token_run.sh --submit <profile>` for all token profiles. Both `gvf_map/long_run.sh`
+and `map_only/long_run.sh` start the corresponding MAP token run. The eight single-island `<profile>/long_run.sh`
 scripts retain their published 12-hour generation/wallclock settings. As before,
 use separate prepared experiment roots for independent runs of the same
 profile. Smoke uses its original launcher path.
@@ -174,7 +183,7 @@ token stop threshold and freeze recommendations at 1M/3M/6M. The smoke takes
 one round, then invokes the engine again within the same allocation to finish.
 There is no formal continuation submission from the smoke.
 
-The MAP formal profile uses five steps per round, capacity eight, one
+The QA-MAP formal profile uses five steps per round, capacity eight, one
 re-evaluation per step, alpha 0.2, beta 0.1, four candidate questions, up to two
 features with at most three bins, lineage depth three and one migrant. Its
 structured QA and call-level accounting come from the pinned
