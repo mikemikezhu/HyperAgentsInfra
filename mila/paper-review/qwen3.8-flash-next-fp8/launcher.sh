@@ -18,7 +18,6 @@ source "$task_dir/source_shas.env"
 source "$launcher_dir/baseline_args.sh"
 : "${COMMON_BASE_SHA:?Freeze the reviewed remote-api/main commit in source_shas.env}"
 : "${GVF_SHA:?Freeze the reviewed remote-api/gvf-hyperagents commit in source_shas.env}"
-: "${STRUCTURED_HISTORY_SHA:?Freeze the reviewed remote-api/ha-structured-history commit in source_shas.env}"
 : "${LITELLM_KEY:?Export the Mila API key in the submitting shell; never put it in this repository}"
 : "${HYPERAGENTS_TOKENIZER_PATH:?Set a self-contained local Flash-Next tokenizer directory}"
 : "${HYPERAGENTS_APPTAINER_IMAGE:?Set the separate text SIF containing the tokenizer dependencies}"
@@ -55,8 +54,6 @@ usage() {
 
 configure_profile() {
     local requested_profile="$1"
-    train_eval_samples=10
-    val_eval_samples=50
     sampling_mode=random_per_gen
     selection_lambda=10
     parent_selection=score_child_prop
@@ -71,7 +68,7 @@ configure_profile() {
             skip_staged_eval=0
             ;;
         original-compressed10) expected_source_sha="$common_base_sha" ;;
-        structured_history) expected_source_sha="$STRUCTURED_HISTORY_SHA" ;;
+        structured_history) expected_source_sha="${STRUCTURED_HISTORY_SHA:?Freeze the reviewed remote-api/ha-structured-history commit in source_shas.env}" ;;
         gvf_map)
             use_map=1
             expected_source_sha="${GVF_MAP_SHA:?Freeze the reviewed remote-api/gvf-map-hyperagents commit}"
@@ -520,8 +517,8 @@ if [[ "$use_map" == 1 ]]; then
         --domain "$task_domain" --eval_subset "$eval_subset" --seed "$eval_seed_base" --eval_workers "$eval_workers"
         --islands 2 --steps_per_round 5 --capacity 8 --reevaluations 1
         --alpha 0.2 --beta 0.1
-        --lineage_depth 3 --migrants 1 --train_samples 10 --val_samples 50
-        --test_samples 50 --test_repeats 3 --stop_token_budget "${token_budgets[-1]}"
+        --lineage_depth 3 --migrants 1 --train_samples "$train_eval_samples" --val_samples "$val_eval_samples"
+        --test_samples "$test_eval_samples" --test_repeats 3 --stop_token_budget "${token_budgets[-1]}"
         --token_checkpoints "${token_budgets[@]}"
         --hour_checkpoints "${search_hour_checkpoints[@]}"
     )
@@ -623,6 +620,7 @@ run_initial_baseline_split() {
     "${baseline_timer[@]}" "$VIRTUAL_ENV/bin/python" "${harness[@]}" \
         --output_dir "$worktree_path/outputs" \
         --run_id "$baseline_name" \
+        --agent_path "$initial_agent_path" \
         --domain "$task_domain" \
         --num_samples "$num_samples" \
         --num_workers "$eval_workers" \
@@ -728,7 +726,7 @@ fi
     "${stop_args[@]}" \
     "${checkpoint_args[@]}" \
     "${search_control_args[@]}" \
-    --test_eval_samples 50 \
+    --test_eval_samples "$test_eval_samples" \
     --test_eval_repeats 3 \
     "${generate_args[@]}"
 

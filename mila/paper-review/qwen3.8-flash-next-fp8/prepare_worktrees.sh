@@ -20,14 +20,13 @@ readonly requested_profile="${1:-}"
 
 : "${COMMON_BASE_SHA:?Fill the reviewed main adaptation commit}"
 : "${GVF_SHA:?Fill the reviewed GVF adaptation commit}"
-: "${STRUCTURED_HISTORY_SHA:?Fill the reviewed structured-history adaptation commit}"
 
 for script in "$task_dir"/*/long_run.sh; do
     profile="$(basename -- "$(dirname -- "$script")")"
     [[ -z "$requested_profile" || "$profile" == "$requested_profile" ]] || continue
     case "$profile" in
         original-full|original-compressed10) revision="$COMMON_BASE_SHA" ;;
-        structured_history) revision="$STRUCTURED_HISTORY_SHA" ;;
+        structured_history) revision="${STRUCTURED_HISTORY_SHA:?Fill the reviewed structured-history adaptation commit}" ;;
         gvf_map) revision="${GVF_MAP_SHA:?Pin the reviewed multi-task MAP commit first}" ;;
         map_only) revision="${MAP_SHA:?Pin the reviewed MAP-Only commit first}" ;;
         gvf_*) revision="$GVF_SHA" ;;

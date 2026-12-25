@@ -8,10 +8,10 @@ from pathlib import Path
 from measurement.held_out import checkpoint_tests_complete, materialize_checkpoint_tests
 
 
-def check_formal_test_config(checkpoint):
+def check_formal_test_config(checkpoint, test_samples):
     config = checkpoint["test_config"]
-    if config["num_samples"] != 50 or config["repeats"] != 3:
-        raise ValueError(f"Checkpoint {checkpoint['budget']} requires 50 held-out samples and three repeats")
+    if config["num_samples"] != test_samples or config["repeats"] != 3:
+        raise ValueError(f"Checkpoint {checkpoint['budget']} requires {test_samples} held-out samples and three repeats")
 
 
 def finished_status(testing, unavailable):
@@ -22,7 +22,7 @@ def finished_status(testing, unavailable):
     return "complete"
 
 
-def map_status(private, budgets):
+def map_status(private, budgets, test_samples):
     with (private / "state.json").open() as handle:
         state = json.load(handle)
     if state["status"] == "searching":
@@ -44,7 +44,7 @@ def map_status(private, budgets):
         elif status == "pending":
             testing = True
         elif status == "complete":
-            check_formal_test_config(cp["test"])
+            check_formal_test_config(cp["test"], test_samples)
             if not checkpoint_tests_complete(private, cp["test"]):
                 raise ValueError(f"Invalid completed MAP checkpoint: {cp['kind']} {cp['budget']}")
         else:
@@ -52,7 +52,7 @@ def map_status(private, budgets):
     return finished_status(testing, unavailable)
 
 
-def single_island_status(run, private, budgets, hour_budgets, domain):
+def single_island_status(run, private, budgets, hour_budgets, domain, test_samples):
     from measurement.token_accounting import (
         cumulative_total, read_evaluation_records, scan_generation_token_totals,
     )
@@ -83,7 +83,7 @@ def single_island_status(run, private, budgets, hour_budgets, domain):
             checkpoint = json.load(handle)
         if checkpoint["budget"] != budget:
             raise ValueError(f"Incorrect frozen budget in {path}")
-        check_formal_test_config(checkpoint)
+        check_formal_test_config(checkpoint, test_samples)
         if not checkpoint_tests_complete(private, checkpoint, [domain]):
             if not materialize_checkpoint_tests(private, checkpoint):
                 testing = True
@@ -97,11 +97,12 @@ if __name__ == "__main__":
     parser.add_argument("run", type=Path)
     parser.add_argument("profile")
     parser.add_argument("--domain", default="paper_review")
+    parser.add_argument("--test-samples", type=int, required=True)
     parser.add_argument("--tokens", nargs="+", type=int, required=True)
     parser.add_argument("--hours", nargs="+", type=int, required=True)
     args = parser.parse_args()
     private_dir = Path(str(args.run) + "_private")
     if args.profile in ("gvf_map", "map_only"):
-        print(map_status(private_dir, args.tokens))
+        print(map_status(private_dir, args.tokens, args.test_samples))
     else:
-        print(single_island_status(args.run, private_dir, args.tokens, args.hours, args.domain))
+        print(single_island_status(args.run, private_dir, args.tokens, args.hours, args.domain, args.test_samples))

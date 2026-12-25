@@ -1,4 +1,4 @@
-# Shared by the Mila 192M token profiles. Sourced by launcher.sh.
+# Shared by the Mila token profiles. Sourced by launcher.sh.
 submit_continuation() {
     # Wrappers locate the shared launcher relative to SLURM_SUBMIT_DIR.
     local next_job_id
@@ -9,7 +9,8 @@ submit_continuation() {
 
 long_run_status() {
     PYTHONPATH="$worktree_path" "$venv_path/bin/python" "$launcher_dir/long_run_status.py" \
-        "$run_output" "$profile" --domain "$task_domain" --tokens "${token_budgets[@]}" --hours "${search_hour_checkpoints[@]}"
+        "$run_output" "$profile" --domain "$task_domain" --test-samples "$test_eval_samples" \
+        --tokens "${token_budgets[@]}" --hours "${search_hour_checkpoints[@]}"
 }
 
 allocation_end_time() {
@@ -83,7 +84,7 @@ run_single_island_unit() {
         "${run_args[@]}" --max_generation "$generation_target" \
         --token_budgets "${token_budgets[@]}" --stop_token_budget "$stop_token_budget" \
         --search_hour_checkpoints "${search_hour_checkpoints[@]}" \
-        --early_stop false --test_eval_samples 50 --test_eval_repeats 3 \
+        --early_stop false --test_eval_samples "$test_eval_samples" --test_eval_repeats 3 \
         "${generate_args[@]}"
 }
 
